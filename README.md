@@ -1,5 +1,8 @@
 # Tomato Live — Order Dispatch & Live Tracking Backend
 
+<img width="1904" height="1303" alt="image" src="https://github.com/user-attachments/assets/c00a7e41-327e-4a00-a29f-5b9d44f7ea3c" />
+
+
 A single-deployable Node.js backend for 50,000 orders/day in one city: idempotent ordering, signed payments, async nearest-rider dispatch with 30-second offers, high-frequency GPS ingestion, live SSE/WebSocket tracking with ETA, and grounded AI support.
 
 ## Architecture
