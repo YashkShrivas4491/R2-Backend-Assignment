@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Tomato Live — Simulation Dashboard</title>
+  <link rel="stylesheet" href="/vendor/leaflet/leaflet.css" />
+  <style>
+    :root {
+      --bg: #0f1419; --panel: #182128; --border: #2a3742; --text: #e6edf3;
+      --muted: #8b9aa7; --green: #3fb950; --orange: #f0883e; --blue: #58a6ff;
+      --purple: #bc8cff; --red: #f85149; --grey: #6e7681;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { display: flex; align-items: center; gap: 16px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: var(--panel); }
+    header h1 { margin: 0; font-size: 16px; letter-spacing: .3px; }
+    header .sub { color: var(--muted); }
+    header .spacer { flex: 1; }
+    a { color: var(--blue); text-decoration: none; }
+    .layout { display: grid; grid-template-columns: 620px 1fr; gap: 14px; padding: 14px; align-items: start; }
+    @media (max-width: 1100px) { .layout { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+    .card h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 10px; }
+    #map { height: 560px; width: 100%; background: #0b1014; border: 1px solid var(--border); border-radius: 6px; }
+    .leaflet-container { background: #0b1014; font: 13px/1.45 system-ui, sans-serif; }
+    .leaflet-control-attribution { background: rgba(15,20,25,.8) !important; color: var(--muted) !important; }
+    .leaflet-control-attribution a { color: var(--blue); }
+    .map-icon { display: grid; place-items: center; border-radius: 4px; font-size: 10px; font-weight: 700; color: #0b1014; border: 1px solid #0b1014; }
+    .map-icon.rest { background: var(--orange); }
+    .rider-pin { background: transparent; border: none; }
+    .rider-dot {
+      width: 20px; height: 20px; border-radius: 50%; background: var(--c, #3fb950);
+      border: 2px solid #0b1014; box-shadow: 0 0 0 2px rgba(255,255,255,.14);
+      display: grid; place-items: center; color: #0b1014; font-size: 11px; font-weight: 700;
+      transition: transform .28s linear, background-color .25s;
+    }
+    .rider-dot.busy { box-shadow: 0 0 0 3px rgba(188,140,255,.35); }
+    .rider-dot.offline {
+      background: #1b242c; border: 2px dashed var(--grey); color: var(--grey);
+      box-shadow: none; opacity: .85;
+    }
+    .rider-dot.silenced { outline: 2px solid var(--red); outline-offset: 1px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 8px; color: var(--muted); font-size: 12px; }
+    .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+    .hint { color: var(--muted); font-size: 11px; margin-top: 5px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+    .stat { flex: 1 1 80px; background: #101820; border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
+    .stat .k { color: var(--muted); font-size: 11px; text-transform: uppercase; }
+    .stat .v { font-size: 18px; font-weight: 600; }
+    .controls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    label { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+    input { width: 100%; background: #101820; border: 1px solid var(--border); color: var(--text); border-radius: 5px; padding: 6px 8px; font: inherit; }
+    button { background: #243444; color: var(--text); border: 1px solid #3a5064; border-radius: 5px; padding: 7px 12px; font: inherit; cursor: pointer; }
+    button:hover { background: #2e4357; }
+    button.primary { background: #1f6feb; border-color: #388bfd; }
+    button.primary:hover { background: #2b7cf3; }
+    button.danger { background: #6e2424; border-color: #a83232; }
+    .btn-row { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+    .right { display: flex; flex-direction: column; gap: 14px; }
+    .orders { max-height: 230px; overflow: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 5px 6px; border-bottom: 1px solid #22303b; font-size: 12px; }
+    th { color: var(--muted); font-weight: 500; position: sticky; top: 0; background: var(--panel); }
+    tr.sel { background: #223447; cursor: pointer; }
+    tr:hover { cursor: pointer; }
+    .PLACED { color: var(--orange); } .ACCEPTED { color: #e3b341; }
+    .READY { color: var(--blue); } .PICKED_UP { color: var(--purple); }
+    .DELIVERED { color: var(--green); } .CANCELLED { color: var(--red); }
+    .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .log { max-height: 190px; overflow: auto; font: 11px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); }
+    .log div { border-bottom: 1px solid #1e2a33; padding: 2px 0; }
+    .log .ok { color: var(--green); } .log .err { color: var(--red); } .log .warn { color: var(--orange); }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Tomato Live</h1>
+    <span class="sub">Order dispatch &amp; live tracking simulator (Leaflet)</span>
+    <span class="spacer"></span>
+    <span class="sub" id="conn">disconnected</span>
+    <a href="/docs">API docs</a>
+  </header>
+
+  <div class="layout">
+    <div class="card">
+      <div class="stats" id="stats"></div>
+      <div id="map"></div>
+      <div class="legend">
+        <span><i class="dot" style="background:var(--orange)"></i>restaurant / pickup</span>
+        <span><i class="dot" style="background:var(--blue)"></i>customer / dropoff</span>
+        <span><i class="dot" style="background:var(--green)"></i>online rider</span>
+        <span><i class="dot" style="background:var(--purple)"></i>carrying order</span>
+        <span><i class="dot" style="background:var(--grey)"></i>offline</span>
+      </div>
+      <div class="hint">Click any rider on the map to silence / resume its GPS (shows real offline detection after the server timeout).</div>
+    </div>
+
+    <div class="right">
+      <div class="card">
+        <h2>Setup</h2>
+        <div class="controls">
+          <div><label for="centerLat">Center lat</label><input id="centerLat" value="12.9716" /></div>
+          <div><label for="centerLng">Center lng</label><input id="centerLng" value="77.5946" /></div>
+          <div><label for="riderCapacity">Rider capacity</label><input id="riderCapacity" type="number" value="2" min="1" max="10" /></div>
+          <div><label for="numRiders">Riders</label><input id="numRiders" type="number" value="30" min="0" max="400" /></div>
+          <div><label for="numRestaurants">Restaurants</label><input id="numRestaurants" type="number" value="5" min="0" max="100" /></div>
+          <div><label for="numCustomers">Customers</label><input id="numCustomers" type="number" value="20" min="0" max="400" /></div>
+          <div><label for="targetOrders">Target orders</label><input id="targetOrders" type="number" value="40" min="1" max="500" /></div>
+          <div style="grid-column: span 2"><label for="webhookSecret">Payment webhook secret</label><input id="webhookSecret" value="whsec_aiopen_r2_test" /></div>
+        </div>
+        <div class="btn-row">
+          <button class="primary" id="setupBtn">Create actors</button>
+          <button id="placeBtn" disabled>Place paid order</button>
+          <button id="runBtn" disabled>Start simulation</button>
+          <button id="offlineBtn" disabled>Silence a rider</button>
+          <button class="danger" id="stopBtn" disabled>Stop</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live tracking (SSE)</h2>
+        <div class="kv" id="tracking"></div>
+      </div>
+
+      <div class="card">
+        <h2>Orders</h2>
+        <div class="orders"><table id="orderTable">
+          <thead><tr><th>Order</th><th>Status</th><th>Payment</th><th>Rider</th><th>ETA</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+
+      <div class="card">
+        <h2>Event log</h2>
+        <div class="log" id="log"></div>
+      </div>
+    </div>
+  </div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const state = {
+  adminToken: '', center: { lat: 12.9716, lng: 77.5946 },
+  riders: [], restaurants: [], customers: [],
+  riderPos: new Map(), riderOrders: new Map(), riderState: new Map(),
+  riderTrails: new Map(), riderBearing: new Map(), silenced: new Set(), prevOnline: new Map(),
+  orders: new Map(), riderOf: new Map(),
+  selected: null, sse: null, running: false, busy: false,
+  created: 0, delivered: 0, tick: 0,
+};
+
+const map = L.map('map', { center: [state.center.lat, state.center.lng], zoom: 14, zoomControl: true });
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19,
+  attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+}).addTo(map);
+const layers = {
+  trails: L.layerGroup().addTo(map),
+  routes: L.layerGroup().addTo(map),
+  targets: L.layerGroup().addTo(map),
+  restaurants: L.layerGroup().addTo(map),
+  customers: L.layerGroup().addTo(map),
+  riders: L.layerGroup().addTo(map),
+};
+const riderMarkers = new Map();
+
+function log(msg, cls = '') {
+  const el = document.createElement('div');
+  el.className = cls;
+  el.textContent = `${new Date().toLocaleTimeString()}  ${msg}`;
+  $('log').prepend(el);
+  while ($('log').childElementCount > 60) $('log').lastElementChild.remove();
+}
+
+async function api(method, path, { body, token, headers = {}, raw } = {}) {
+  const h = { ...headers };
+  if (token) h.Authorization = `Bearer ${token}`;
+  let payload = raw;
+  if (body !== undefined) {
+    h['Content-Type'] = 'application/json';
+    payload = JSON.stringify(body);
+  }
+  const res = await fetch(path, { method, headers: h, body: payload });
+  const text = await res.text();
+  let json = null;
+  try { json = JSON.parse(text); } catch { /* plain text */ }
+  if (!res.ok) {
+    const err = new Error(`${method} ${path}: ${res.status} ${json?.error?.code || text.slice(0, 120)}`);
+    err.status = res.status; err.json = json;
+    throw err;
+  }
+  return json;
+}
+
+async function signWebhook(raw, secret, t) {
+  if (!crypto.subtle) throw new Error('WebCrypto requires localhost or HTTPS to sign payment webhooks');
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const buf = await crypto.subtle.sign('HMAC', key, enc.encode(`${t}.${raw}`));
+  const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `t=${t},v1=${hex}`;
+}
+
+async function pay(orderId, total) {
+  const raw = JSON.stringify({
+    id: `evt_ui_${crypto.randomUUID()}`, type: 'payment.succeeded', data: { order_id: orderId, amount: total },
+  });
+  const signature = await signWebhook(raw, $('webhookSecret').value, Math.floor(Date.now() / 1000));
+  return api('POST', '/api/payments/webhook', {
+    raw, headers: { 'Content-Type': 'application/json', 'X-Signature': signature },
+  });
+}
+
+function meters(a, b) {
+  const d = Math.PI / 180;
+  const x = Math.sin((b.lat - a.lat) * d / 2) ** 2 +
+    Math.cos(a.lat * d) * Math.cos(b.lat * d) * Math.sin((b.lng - a.lng) * d / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(x)));
+}
+function bearingDeg(a, b) {
+  const d = Math.PI / 180;
+  const y = Math.sin((b.lng - a.lng) * d) * Math.cos(b.lat * d);
+  const x = Math.cos(a.lat * d) * Math.sin(b.lat * d) -
+    Math.sin(a.lat * d) * Math.cos(b.lat * d) * Math.cos((b.lng - a.lng) * d);
+  return Math.atan2(y, x) * 180 / Math.PI;
+}
+function stepToward(pos, target, stepM) {
+  const d = meters(pos, target);
+  if (d <= stepM || d < 15) return { ...target, arrived: true };
+  const r = stepM / d;
+  return { lat: pos.lat + (target.lat - pos.lat) * r, lng: pos.lng + (target.lng - pos.lng) * r, arrived: false };
+}
+function riderStatus(r) {
+  const s = state.riderState.get(r.id);
+  return s && s.online === false ? 'offline' : 'online';
+}
+function toggleSilence(riderId) {
+  const r = state.riders.find((x) => x.id === riderId);
+  if (!r) return;
+  if (state.silenced.has(riderId)) {
+    state.silenced.delete(riderId);
+    log(`Rider ${riderId.slice(-6)} GPS resumed`, 'ok');
+  } else {
+    state.silenced.add(riderId);
+    log(`Rider ${riderId.slice(-6)} silenced — stops pinging; backend marks offline after its timeout`, 'warn');
+  }
+  render();
+}
+
+async function setup() {
+  state.center = { lat: Number($('centerLat').value), lng: Number($('centerLng').value) };
+  stop();
+  const login = await api('POST', '/api/auth/login', {
+    body: { email: 'admin@tomato.live', password: 'admin123' },
+  });
+  state.adminToken = login.token;
+  const a = await api('POST', '/api/eval/actors', {
+    body: {
+      riders: Number($('numRiders').value),
+      restaurants: Number($('numRestaurants').value),
+      customers: Number($('numCustomers').value),
+      near: state.center,
+      rider_capacity: Number($('riderCapacity').value),
+    },
+  });
+  state.riders = a.riders; state.restaurants = a.restaurants; state.customers = a.customers;
+  state.riderPos = new Map(a.riders.map((r) => [r.id, { ...state.center }]));
+  state.riderOrders = new Map(a.riders.map((r) => [r.id, []]));
+  state.riderState = new Map(); state.riderTrails = new Map();
+  state.riderBearing = new Map(); state.silenced = new Set(); state.prevOnline = new Map();
+  state.orders.clear(); state.riderOf.clear(); state.created = 0; state.delivered = 0;
+  selectOrder(null);
+
+  const bounds = L.latLngBounds([state.center]);
+  for (const group of Object.values(layers)) group.clearLayers();
+  riderMarkers.clear();
+  for (const rest of a.restaurants) {
+    const pos = [rest.lat, rest.lng];
+    bounds.extend(pos);
+    L.marker(pos, {
+      icon: L.divIcon({ className: 'map-icon rest', html: 'R', iconSize: [18, 18], iconAnchor: [9, 9] }),
+    }).bindTooltip(rest.name).addTo(layers.restaurants);
+  }
+  for (const cust of a.customers) {
+    const pos = [cust.lat, cust.lng];
+    bounds.extend(pos);
+    L.circleMarker(pos, { radius: 4, color: '#0b1014', weight: 1, fillColor: '#58a6ff', fillOpacity: 0.9 })
+      .bindTooltip(cust.name).addTo(layers.customers);
+  }
+  await Promise.all(a.riders.map(async (r) => {
+    const s = await api('GET', `/api/riders/${r.id}`, { token: state.adminToken });
+    state.riderState.set(r.id, s);
+    state.prevOnline.set(r.id, s.online);
+    const pos = s.lat != null && s.lng != null ? { lat: s.lat, lng: s.lng } : { ...state.center };
+    state.riderPos.set(r.id, pos);
+    state.riderTrails.set(r.id, [[pos.lat, pos.lng]]);
+    state.riderBearing.set(r.id, 0);
+    bounds.extend([pos.lat, pos.lng]);
+    const marker = L.marker([pos.lat, pos.lng], {
+      icon: L.divIcon({ className: 'rider-pin', html: '<div class="rider-dot">➤</div>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+    }).bindTooltip(`${r.name} (online)`).addTo(layers.riders);
+    marker.on('click', () => toggleSilence(r.id));
+    riderMarkers.set(r.id, marker);
+  }));
+  map.fitBounds(bounds.pad(0.12), { maxZoom: 15 });
+
+  $('conn').textContent = `${a.riders.length} riders / ${a.restaurants.length} restaurants / ${a.customers.length} customers`;
+  for (const id of ['placeBtn', 'runBtn', 'offlineBtn']) $(id).disabled = false;
+  log(`Created ${a.riders.length} riders, ${a.restaurants.length} restaurants, ${a.customers.length} customers`, 'ok');
+  render();
+}
+
+async function refreshRiderStates(slice = 0, parts = 4) {
+  const subset = state.riders.filter((_, i) => i % parts === slice);
+  await Promise.all(subset.map(async (r) => {
+    const s = await api('GET', `/api/riders/${r.id}`, { token: state.adminToken });
+    state.riderState.set(r.id, s);
+    const was = state.prevOnline.get(r.id);
+    if (was === true && s.online === false) log(`Rider ${r.id.slice(-6)} went OFFLINE`, 'warn');
+    if (was === false && s.online === true) log(`Rider ${r.id.slice(-6)} back ONLINE`, 'ok');
+    state.prevOnline.set(r.id, s.online);
+  }));
+}
+
+async function placeOrder() {
+  const total = 150 + (state.created % 10) * 10;
+  const customer = state.customers[state.created % state.customers.length];
+  const restaurant = state.restaurants[state.created % state.restaurants.length];
+  const created = await api('POST', '/api/orders', {
+    token: state.adminToken,
+    headers: { 'Idempotency-Key': `ui_${crypto.randomUUID()}` },
+    body: {
+      restaurant_id: restaurant.id, customer_id: customer.id,
+      items: [{ name: 'Meal', qty: 1, price: total }], total,
+    },
+  });
+  state.created++;
+  await pay(created.id, created.total);
+  await api('POST', `/api/orders/${created.id}/status`, { token: state.adminToken, body: { status: 'ACCEPTED' } });
+  const ready = await api('POST', `/api/orders/${created.id}/status`, { token: state.adminToken, body: { status: 'READY' } });
+  state.orders.set(ready.id, ready);
+  log(`Order ${ready.id.slice(-6)} placed, paid and READY`, 'ok');
+  if (!state.selected) selectOrder(ready.id);
+  render();
+  return ready;
+}
+
+function activeOrder(riderId) {
+  const ids = state.riderOrders.get(riderId) || [];
+  while (ids.length) {
+    const o = state.orders.get(ids[0]);
+    if (o && ['READY', 'PICKED_UP'].includes(o.status)) return o;
+    ids.shift();
+  }
+  return null;
+}
+
+async function tick() {
+  if (state.busy || !state.running) return;
+  state.busy = true;
+  try {
+    const target = Number($('targetOrders').value);
+    if (state.created < target && state.tick % 2 === 0) await placeOrder();
+    // Stagger admin-owned reads across ticks to stay well under rate limits.
+    await refreshRiderStates(state.tick % 4, 4);
+
+    await Promise.all(state.riders.map(async (r, i) => {
+      if (state.silenced.has(r.id)) return;
+      const order = activeOrder(r.id);
+      const targetPos = order
+        ? (order.status === 'READY' ? order.pickup : order.dropoff)
+        : { lat: state.center.lat + Math.sin(Date.now() / 12000 + i) * 0.005,
+            lng: state.center.lng + Math.cos(Date.now() / 12000 + i) * 0.005 };
+      const pos = state.riderPos.get(r.id) || { ...state.center };
+      const next = stepToward(pos, targetPos, 60);
+      const moved = meters(pos, next);
+      if (moved > 2) state.riderBearing.set(r.id, bearingDeg(pos, next));
+      state.riderPos.set(r.id, next);
+      state.riderTrails.set(r.id, [...(state.riderTrails.get(r.id) || []).slice(-29), [next.lat, next.lng]]);
+      await api('POST', `/api/riders/${r.id}/location`, { token: r.token, body: { lat: next.lat, lng: next.lng, speed: 8 } });
+
+      if (order && next.arrived) {
+        const transition = order.status === 'READY' ? 'PICKED_UP' : 'DELIVERED';
+        const updated = await api('POST', `/api/orders/${order.id}/status`, { token: state.adminToken, body: { status: transition } });
+        state.orders.set(updated.id, updated);
+        if (transition === 'DELIVERED') {
+          state.delivered++;
+          const ids = state.riderOrders.get(r.id) || [];
+          const idx = ids.indexOf(order.id);
+          if (idx >= 0) ids.splice(idx, 1);
+          log(`Order ${order.id.slice(-6)} delivered`, 'ok');
+        }
+      }
+    }));
+
+    await Promise.all(state.riders.map(async (r) => {
+      if (state.silenced.has(r.id)) return;
+      if (activeOrder(r.id) && (state.riderOrders.get(r.id) || []).length >= Number($('riderCapacity').value)) return;
+      const list = await api('GET', `/api/riders/${r.id}/offers`, { token: r.token });
+      for (const o of list.offers) {
+        const res = await api('POST', `/api/riders/${r.id}/offers/${o.offer_id}/accept`, { token: r.token });
+        if (res.accepted) {
+          state.riderOf.set(o.order_id, r.id);
+          state.riderOrders.get(r.id).push(o.order_id);
+          log(`Rider ${r.id.slice(-6)} accepted ${o.order_id.slice(-6)}`, 'ok');
+        }
+      }
+    }));
+
+    const orderIds = [...state.orders.keys()].filter((_, i) => i % 4 === state.tick % 4);
+    await Promise.all(orderIds.map(async (id) => {
+      const o = await api('GET', `/api/orders/${id}`, { token: state.adminToken });
+      state.orders.set(id, o);
+    }));
+    state.tick++;
+    render();
+  } catch (err) {
+    const now = Date.now();
+    if (err.message !== lastErr.msg || now - lastErr.at > 3000) {
+      lastErr = { msg: err.message, at: now };
+      log(err.status === 429 ? `${err.message} (raise RATE_LIMIT_MAX for large sims)` : err.message, 'err');
+    }
+  } finally {
+    state.busy = false;
+  }
+}
+let lastErr = { msg: '', at: 0 };
+
+function start() { state.running = true; $('runBtn').disabled = true; $('stopBtn').disabled = false; $('runBtn').textContent = 'Running…'; }
+function stop() { state.running = false; $('runBtn').disabled = false; $('stopBtn').disabled = true; $('runBtn').textContent = 'Start simulation'; }
+
+function selectOrder(id) {
+  if (state.sse) { state.sse.close(); state.sse = null; }
+  state.selected = id;
+  if (!id) { $('tracking').innerHTML = '<div style="grid-column:span 3;color:var(--muted)">Select an order to watch live SSE tracking</div>'; return; }
+  const url = `/api/orders/${id}/track?token=${encodeURIComponent(state.adminToken)}`;
+  const sse = new EventSource(url);
+  state.sse = sse;
+  sse.addEventListener('tracking', (e) => {
+    const d = JSON.parse(e.data);
+    $('tracking').innerHTML = `
+      <div><div class="k">Status</div><div class="v ${d.status}">${d.status}</div></div>
+      <div><div class="k">ETA</div><div class="v">${d.eta_seconds == null ? '—' : Math.round(d.eta_seconds / 60) + 'm ' + (d.eta_seconds % 60) + 's'}</div></div>
+      <div><div class="k">Phase</div><div class="v" style="font-size:13px">${d.eta_phase || '—'}</div></div>
+      <div><div class="k">Order</div><div class="v" style="font-size:12px">${d.order_id.slice(-8)}</div></div>
+      <div><div class="k">Rider</div><div class="v" style="font-size:12px">${d.assigned_rider_id ? d.assigned_rider_id.slice(-8) : '—'}</div></div>
+      <div><div class="k">Distance</div><div class="v" style="font-size:13px">${d.distance_meters == null ? '—' : Math.round(d.distance_meters) + ' m'}</div></div>`;
+  });
+  sse.addEventListener('dispatch', () => log(`dispatch update for ${id.slice(-6)}`));
+  sse.onerror = () => log('SSE stream disconnected', 'err');
+}
+
+function render() {
+  const counts = {};
+  for (const o of state.orders.values()) counts[o.status] = (counts[o.status] || 0) + 1;
+  let online = 0, offline = 0;
+  for (const r of state.riders) (riderStatus(r) === 'offline' ? offline++ : online++);
+  $('stats').innerHTML = [
+    ['Orders', state.created], ['Delivered', state.delivered],
+    ['Assigned', state.riderOf.size], ['Online', online], ['Offline', offline],
+    ['READY', counts.READY || 0], ['PICKED_UP', counts.PICKED_UP || 0],
+  ].map(([k, v]) => `<div class="stat"><div class="k">${k}</div><div class="v" style="${k === 'Offline' && v ? 'color:var(--red)' : ''}">${v}</div></div>`).join('');
+
+  layers.trails.clearLayers();
+  layers.routes.clearLayers();
+  layers.targets.clearLayers();
+  for (const o of state.orders.values()) {
+    if (!['READY', 'PICKED_UP'].includes(o.status)) continue;
+    const selected = o.id === state.selected;
+    L.polyline([[o.pickup.lat, o.pickup.lng], [o.dropoff.lat, o.dropoff.lng]], {
+      color: selected ? '#ffffff' : '#58a6ff',
+      weight: selected ? 3 : 1.5,
+      opacity: selected ? 0.85 : 0.35,
+      dashArray: '6 6',
+    }).addTo(layers.routes);
+    L.circleMarker([o.pickup.lat, o.pickup.lng], {
+      radius: selected ? 7 : 5, color: '#0b1014', weight: 1.5,
+      fillColor: '#f0883e', fillOpacity: 1,
+    }).bindTooltip(`Pickup · ${o.id.slice(-6)}`).addTo(layers.targets);
+    L.circleMarker([o.dropoff.lat, o.dropoff.lng], {
+      radius: selected ? 7 : 5, color: '#0b1014', weight: 1.5,
+      fillColor: '#58a6ff', fillOpacity: 1,
+    }).bindTooltip(`Dropoff · ${o.id.slice(-6)}`).addTo(layers.targets);
+  }
+  for (const r of state.riders) {
+    const marker = riderMarkers.get(r.id);
+    if (!marker) continue;
+    const pos = state.riderPos.get(r.id) || state.center;
+    const active = activeOrder(r.id);
+    const isOffline = riderStatus(r) === 'offline';
+    const silenced = state.silenced.has(r.id);
+    const color = isOffline ? '#6e7681' : (active ? '#bc8cff' : '#3fb950');
+    const statusText = isOffline ? 'OFFLINE' : (active ? 'carrying order' : 'online / available');
+    const s = state.riderState.get(r.id) || {};
+
+    marker.setLatLng([pos.lat, pos.lng]);
+    const dot = marker.getElement()?.querySelector('.rider-dot');
+    if (dot) {
+      dot.className = `rider-dot ${isOffline ? 'offline' : (active ? 'busy' : '')} ${silenced ? 'silenced' : ''}`.trim();
+      dot.style.setProperty('--c', color);
+      dot.textContent = isOffline ? '✕' : '➤';
+      dot.style.transform = `rotate(${isOffline ? 0 : state.riderBearing.get(r.id) - 90}deg)`;
+    }
+    marker.setTooltipContent(
+      `${r.name} · ${statusText}${silenced ? ' (GPS silenced)' : ''}<br>` +
+      `active ${s.active_count ?? 0}/${s.capacity ?? r.capacity} · ` +
+      `last seen ${s.last_seen_at ? Math.round((Date.now() - s.last_seen_at) / 1000) + 's ago' : 'never'}`,
+    );
+
+    const trail = state.riderTrails.get(r.id) || [];
+    if (trail.length > 1) {
+      L.polyline(trail, {
+        color, weight: isOffline ? 1 : 2, opacity: isOffline ? 0.25 : 0.5, dashArray: isOffline ? '3 5' : undefined,
+      }).addTo(layers.trails);
+    }
+  }
+
+  const rows = [...state.orders.values()].reverse().map((o) => {
+    const eta = o.eta_seconds == null ? '—' : `${Math.round(o.eta_seconds / 60)}m`;
+    return `<tr class="${o.id === state.selected ? 'sel' : ''}" data-id="${o.id}">
+      <td>${o.id.slice(-6)}</td><td class="${o.status}">${o.status}</td>
+      <td>${o.payment_status === 'SUCCEEDED' ? '✓' : '—'}</td>
+      <td>${(state.riderOf.get(o.id) || o.assigned_rider_id || '—').slice(-6)}</td><td>${eta}</td></tr>`;
+  });
+  $('orderTable').querySelector('tbody').innerHTML = rows.join('') || '<tr><td colspan="5" style="color:var(--muted)">No orders yet</td></tr>';
+  for (const tr of $('orderTable').querySelectorAll('tr[data-id]')) {
+    tr.onclick = () => selectOrder(tr.dataset.id);
+  }
+}
+
+$('setupBtn').onclick = () => setup().catch((e) => log(e.message, 'err'));
+$('placeBtn').onclick = () => placeOrder().catch((e) => log(e.message, 'err'));
+$('offlineBtn').onclick = () => {
+  const target = state.riders.find((r) => !state.silenced.has(r.id)) || state.riders.find((r) => state.silenced.has(r.id));
+  if (target) toggleSilence(target.id);
+};
+$('runBtn').onclick = start;
+$('stopBtn').onclick = stop;
+setInterval(tick, 500);
+log('Click "Create actors", then "Start simulation". Click a rider on the map to silence/resume GPS.');
+</script>
+</body>
+</html>
